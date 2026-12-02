@@ -13,8 +13,15 @@ db.run(`CREATE TABLE IF NOT EXISTS channels (
   avatar TEXT,
   seeded_live INTEGER NOT NULL DEFAULT 0,
   seeded_posts INTEGER NOT NULL DEFAULT 0,
+  seeded_api INTEGER NOT NULL DEFAULT 0,
   lease_until INTEGER NOT NULL DEFAULT 0
 )`);
+// columns added after the first version
+for (const col of ["seeded_api INTEGER NOT NULL DEFAULT 0"]) {
+  try {
+    db.run(`ALTER TABLE channels ADD COLUMN ${col}`);
+  } catch {}
+}
 db.run(`CREATE TABLE IF NOT EXISTS subs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   guild_id TEXT NOT NULL,
@@ -49,6 +56,7 @@ export interface Channel {
   avatar: string | null;
   seeded_live: number;
   seeded_posts: number;
+  seeded_api: number;
   lease_until: number;
 }
 
@@ -83,7 +91,7 @@ export const channels = {
     db
       .query("INSERT INTO channels (id, name, avatar) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, avatar = excluded.avatar")
       .run(id, name, avatar),
-  setSeeded: (id: string, what: "live" | "posts") => db.query(`UPDATE channels SET seeded_${what} = 1 WHERE id = ?`).run(id),
+  setSeeded: (id: string, what: "live" | "posts" | "api") => db.query(`UPDATE channels SET seeded_${what} = 1 WHERE id = ?`).run(id),
   setLease: (id: string, until: number) => db.query("UPDATE channels SET lease_until = ? WHERE id = ?").run(until, id),
   // drops channels nobody subscribes to anymore, returns their ids
   prune: (): string[] => {
@@ -129,13 +137,15 @@ export const seen = {
   has: (channelId: string, kind: string, itemId: string) =>
     !!db.query("SELECT 1 FROM seen WHERE channel_id = ? AND kind = ? AND item_id = ?").get(channelId, kind, itemId),
   add: (channelId: string, kind: string, itemId: string) =>
-    db.query("INSERT OR IGNORE INTO seen (channel_id, kind, item_id, at) VALUES (?, ?, ?, ?)").run(
+    db.query(
+      "INSERT INTO seen (channel_id, kind, item_id, at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET at = excluded.at",
+    ).run(
       channelId,
       kind,
       itemId,
       Date.now(),
     ),
-  // keep a couple of months so edits to old videos/posts never re-notify
+  // entries get refreshed whenever they're observed again, so only long-gone stuff expires
   prune: () => db.query("DELETE FROM seen WHERE at < ?").run(Date.now() - 60 * 86_400_000),
 };
 

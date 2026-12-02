@@ -10,6 +10,7 @@ import {
   type Client,
   type GuildBasedChannel,
 } from "discord.js";
+import * as api from "./api";
 import { channels, subs } from "./db";
 import { pollNow } from "./tracker";
 import { subscribe, unsubscribe } from "./websub";
@@ -126,7 +127,10 @@ export async function handleCommand(client: Client, i: ChatInputCommandInteracti
         `[${s.name}](https://www.youtube.com/channel/${s.yt_channel_id}) → <#${s.discord_channel_id}>` +
         `${s.role_id ? ` <@&${s.role_id}>` : ""} · ${flags(s)}`,
     );
-    const embed = new EmbedBuilder().setDescription(lines.join("\n").slice(0, 4096)).setColor(0x282828);
+    const embed = new EmbedBuilder()
+      .setDescription(lines.join("\n").slice(0, 4096))
+      .setFooter({ text: api.status() })
+      .setColor(0x282828);
     return i.reply({ embeds: [embed], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
   }
 }

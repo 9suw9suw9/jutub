@@ -1,6 +1,8 @@
 // youtube side. no api key: websub push for uploads, channel page html for live status and posts.
 // the html parts depend on youtube's internal page data and can break when they change it.
 
+import * as api from "./api";
+
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -116,6 +118,15 @@ export async function resolveChannel(input: string): Promise<ChannelInfo> {
     throw new Error("that doesn't look like a youtube link");
   }
 
+  if (api.enabled()) {
+    const found = await resolveViaApi(parsed).catch((err) => {
+      console.warn("[api] resolve failed, scraping instead:", (err as Error).message);
+      return undefined;
+    });
+    if (found) return found;
+    if (found === null) throw new Error("couldn't find that channel");
+  }
+
   const res = await get(url);
   if (res.status === 404) throw new Error("couldn't find that channel");
   if (res.status === 429) throw new Error("youtube is rate limiting me, try the @handle instead of a video link");
@@ -139,6 +150,27 @@ export async function resolveChannel(input: string): Promise<ChannelInfo> {
   const avatar = channelHtml.match(/<meta property="og:image" content="([^"]*)"/)?.[1];
 
   return { id, name, avatar };
+}
+
+// null = definitely not found, undefined = this url shape needs scraping
+async function resolveViaApi(url: URL): Promise<ChannelInfo | null | undefined> {
+  const path = url.pathname;
+  let videoId: string | null = null;
+  if (url.hostname === "youtu.be") videoId = path.slice(1).split("/")[0] || null;
+  else if (path === "/watch") videoId = url.searchParams.get("v");
+  else videoId = path.match(/^\/(?:shorts|live)\/([\w-]{11})/)?.[1] ?? null;
+
+  if (videoId) {
+    const v = (await api.videos([videoId])).get(videoId);
+    return v ? api.channel({ id: v.channelId }) : null;
+  }
+  const id = path.match(/^\/channel\/(UC[\w-]{22})/)?.[1];
+  if (id) return api.channel({ id });
+  const handle = path.match(/^\/(@[^/]+)/)?.[1];
+  if (handle) return api.channel({ handle: decodeURIComponent(handle) });
+  const user = path.match(/^\/user\/([^/]+)/)?.[1];
+  if (user) return api.channel({ username: user });
+  return undefined; // /c/custom-name and friends
 }
 
 // ---------- websub ----------
